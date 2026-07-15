@@ -189,7 +189,6 @@
             margin-top: 30px;
         }
 
-        /* Botones Administrativos con estilo rosado crema */
         .btn-excel {
             background-color: var(--pink-cream);
             color: var(--text);
@@ -215,6 +214,10 @@
             transform: translateY(-1px);
         }
     </style>
+
+    <!-- Importar SDK de Firebase desde la web de forma segura -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
 </head>
 <body>
 
@@ -262,9 +265,29 @@
 </div>
 
 <script>
-    const CLAVE_ADMIN = "0000"; // Cambia esta contraseña por la que gustes
-    const TIME_ZONE = 'America/New_York';
+    // =========================================================================
+    // REEMPLAZA ESTE BLOQUE CON TUS CREDENCIALES DE CONFIGURACIÓN DE FIREBASE
+    // =========================================================================
+    const firebaseConfig = {
+        apiKey: "AIzaSyA2Xfq0K6Q0EtDCC1ol5i31cyZpTzE3bro",
+        authDomain: "salon-asistencia.firebaseapp.com",
+        databaseURL: "https://salon-asistencia-default-rtdb.firebaseio.com/",
+        projectId: "salon-asistencia",
+        storageBucket: "salon-asistencia.firebasestorage.app",
+        messagingSenderId: "66017705818",
+        appId: "1:66017705818:web:7b4ef5cb6179d948c7bd63"
+    };
+    // =========================================================================
 
+    // Inicializar Firebase
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    const CLAVE_ADMIN = "1234"; // Cambia esta contraseña por la que gustes
+    const TIME_ZONE = 'America/New_York';
+    let globalLogs = []; // Aquí guardaremos los logs que vienen de Firebase
+
+    // Reloj en vivo
     function updateClock() {
         const now = new Date();
         const timeString = now.toLocaleTimeString('en-US', {
@@ -279,13 +302,27 @@
     setInterval(updateClock, 1000);
     updateClock();
 
-    document.addEventListener('DOMContentLoaded', renderLogs);
+    // Escuchar cambios en la base de datos de Firebase en tiempo real
+    db.ref('asistencia').on('value', (snapshot) => {
+        const data = snapshot.val();
+        globalLogs = [];
+        if (data) {
+            // Firebase guarda los datos sin un orden garantizado, así que los organizamos
+            Object.keys(data).forEach(key => {
+                globalLogs.push({ id: key, ...data[key] });
+            });
+            // Ordenar por timestamp para ver el más reciente arriba
+            globalLogs.sort((a, b) => b.timestamp - a.timestamp);
+        }
+        renderLogs(globalLogs);
+    });
 
+    // Registrar Entrada o Salida interactuando con la nube de Firebase
     function register(type) {
         const employee = document.getElementById('employee-select').value;
-        const logs = JSON.parse(localStorage.getItem('semanaLogs')) || [];
         
-        const lastRecord = logs.find(log => log.employee === employee);
+        // Buscar el último movimiento de esta colaboradora específica en la nube
+        const lastRecord = globalLogs.find(log => log.employee === employee);
 
         if (type === 'Entrada') {
             if (lastRecord && lastRecord.type === 'Entrada') {
@@ -312,25 +349,29 @@
             minute: '2-digit',
             second: '2-digit'
         });
-        
+
         const newRecord = {
             date: dateString,
             employee: employee,
             type: type,
-            time: timeString
+            time: timeString,
+            timestamp: now.getTime() // Nos ayuda a ordenar correctamente los datos
         };
 
-        logs.unshift(newRecord);
-        localStorage.setItem('semanaLogs', JSON.stringify(logs));
-
-        renderLogs();
-        alert("Registro exitoso: " + employee + " marco " + type + " a las " + timeString);
+        // Guardar directamente en la base de datos de Firebase
+        db.ref('asistencia').push(newRecord)
+            .then(() => {
+                alert("Registro exitoso: " + employee + " marco " + type + " a las " + timeString);
+            })
+            .catch((error) => {
+                alert("Error al guardar en la nube: " + error.message);
+            });
     }
 
-    function renderLogs() {
+    // Dibujar la tabla usando los datos que vienen sincronizados de Firebase
+    function renderLogs(logs) {
         const tbody = document.getElementById('log-table-body');
         tbody.innerHTML = '';
-        const logs = JSON.parse(localStorage.getItem('semanaLogs')) || [];
         
         logs.forEach(log => {
             const row = document.createElement('tr');
@@ -346,16 +387,16 @@
         });
     }
 
+    // Exportar a Excel
     function exportToExcel() {
-        const logs = JSON.parse(localStorage.getItem('semanaLogs')) || [];
-        if (logs.length === 0) {
-            alert("No hay registros guardados para exportar.");
+        if (globalLogs.length === 0) {
+            alert("No hay registros guardados en la nube para exportar.");
             return;
         }
 
         let excelContent = "Fecha\tEmpleado\tTipo de Registro\tHora (New York)\r\n";
         
-        logs.forEach(log => {
+        globalLogs.forEach(log => {
             excelContent += `${log.date}\t${log.employee}\t${log.type}\t${log.time}\r\n`;
         });
 
@@ -377,16 +418,21 @@
         document.body.removeChild(link);
     }
 
+    // Borrar el historial de Firebase
     function clearHistory() {
-        const passwordInput = prompt("Introduce la contraseña para borrar el historial de la semana:");
+        const passwordInput = prompt("Introduce la contraseña para borrar el historial de la nube:");
         
         if (passwordInput === null) return;
 
         if (passwordInput === CLAVE_ADMIN) {
-            if (confirm("Contrasena correcta. ¿Deseas borrar todo el historial? Recuerda haber descargado tu reporte primero.")) {
-                localStorage.removeItem('semanaLogs');
-                renderLogs();
-                alert("El historial semanal ha sido borrado.");
+            if (confirm("Contrasena correcta. ¿Deseas borrar TODO el historial acumulado en la nube? Asegúrate de haber descargado tu reporte primero.")) {
+                db.ref('asistencia').remove()
+                    .then(() => {
+                        alert("La base de datos en la nube ha sido limpiada con éxito.");
+                    })
+                    .catch((error) => {
+                        alert("Error al intentar borrar: " + error.message);
+                    });
             }
         } else {
             alert("Contrasena incorrecta. Acceso rechazado.");
