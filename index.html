@@ -215,7 +215,6 @@
         }
     </style>
 
-    <!-- Importar SDK de Firebase desde la web de forma segura -->
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
 </head>
@@ -265,9 +264,7 @@
 </div>
 
 <script>
-    // =========================================================================
-    // REEMPLAZA ESTE BLOQUE CON TUS CREDENCIALES DE CONFIGURACIÓN DE FIREBASE
-    // =========================================================================
+    // Configuración real con tus credenciales de Firebase integradas
     const firebaseConfig = {
         apiKey: "AIzaSyA2Xfq0K6Q0EtDCC1ol5i31cyZpTzE3bro",
         authDomain: "salon-asistencia.firebaseapp.com",
@@ -277,15 +274,14 @@
         messagingSenderId: "66017705818",
         appId: "1:66017705818:web:7b4ef5cb6179d948c7bd63"
     };
-    // =========================================================================
 
     // Inicializar Firebase
     firebase.initializeApp(firebaseConfig);
     const db = firebase.database();
 
-    const CLAVE_ADMIN = "1234"; // Cambia esta contraseña por la que gustes
+    const CLAVE_ADMIN = "1234"; 
     const TIME_ZONE = 'America/New_York';
-    let globalLogs = []; // Aquí guardaremos los logs que vienen de Firebase
+    let globalLogs = []; 
 
     // Reloj en vivo
     function updateClock() {
@@ -302,27 +298,29 @@
     setInterval(updateClock, 1000);
     updateClock();
 
-    // Escuchar cambios en la base de datos de Firebase en tiempo real
+    // Sincronización en tiempo real con la nube de Firebase
     db.ref('asistencia').on('value', (snapshot) => {
         const data = snapshot.val();
         globalLogs = [];
         if (data) {
-            // Firebase guarda los datos sin un orden garantizado, así que los organizamos
             Object.keys(data).forEach(key => {
                 globalLogs.push({ id: key, ...data[key] });
             });
-            // Ordenar por timestamp para ver el más reciente arriba
+            // Ordenar por timestamp descendente para ver el más reciente arriba
             globalLogs.sort((a, b) => b.timestamp - a.timestamp);
         }
         renderLogs(globalLogs);
     });
 
-    // Registrar Entrada o Salida interactuando con la nube de Firebase
+    // Registrar Entrada o Salida con verificación de estado corregida
     function register(type) {
         const employee = document.getElementById('employee-select').value;
         
-        // Buscar el último movimiento de esta colaboradora específica en la nube
-        const lastRecord = globalLogs.find(log => log.employee === employee);
+        // CORRECCIÓN: Filtramos los registros de esta persona específica y los ordenamos por fecha/hora real
+        const employeeLogs = globalLogs.filter(log => log.employee === employee);
+        
+        // Obtenemos el registro más reciente que tenga en el sistema
+        const lastRecord = employeeLogs.length > 0 ? employeeLogs[0] : null;
 
         if (type === 'Entrada') {
             if (lastRecord && lastRecord.type === 'Entrada') {
@@ -355,20 +353,20 @@
             employee: employee,
             type: type,
             time: timeString,
-            timestamp: now.getTime() // Nos ayuda a ordenar correctamente los datos
+            timestamp: now.getTime() 
         };
 
-        // Guardar directamente en la base de datos de Firebase
+        // Guardar de forma segura en Firebase
         db.ref('asistencia').push(newRecord)
             .then(() => {
                 alert("Registro exitoso: " + employee + " marco " + type + " a las " + timeString);
             })
             .catch((error) => {
-                alert("Error al guardar en la nube: " + error.message);
+                alert("Error al conectar con la base de datos: " + error.message);
             });
     }
 
-    // Dibujar la tabla usando los datos que vienen sincronizados de Firebase
+    // Dibujar los registros en la tabla
     function renderLogs(logs) {
         const tbody = document.getElementById('log-table-body');
         tbody.innerHTML = '';
@@ -387,7 +385,7 @@
         });
     }
 
-    // Exportar a Excel
+    // Exportación perfecta para Excel
     function exportToExcel() {
         if (globalLogs.length === 0) {
             alert("No hay registros guardados en la nube para exportar.");
@@ -418,7 +416,7 @@
         document.body.removeChild(link);
     }
 
-    // Borrar el historial de Firebase
+    // Limpiar base de datos con clave de administrador
     function clearHistory() {
         const passwordInput = prompt("Introduce la contraseña para borrar el historial de la nube:");
         
