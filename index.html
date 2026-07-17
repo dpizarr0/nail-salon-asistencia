@@ -45,6 +45,45 @@
             box-sizing: border-box;
         }
 
+        /* Pantalla de bloqueo */
+        #lock-screen {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+        }
+
+        #lock-screen input {
+            width: 100%;
+            padding: 14px;
+            border: 1px solid var(--accent);
+            border-radius: 10px;
+            font-size: 1rem;
+            margin-bottom: 20px;
+            text-align: center;
+            box-sizing: border-box;
+            outline: none;
+        }
+
+        #lock-screen input:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 5px rgba(212, 163, 115, 0.3);
+        }
+
+        #btn-unlock {
+            background-color: var(--primary);
+            width: 100%;
+        }
+        #btn-unlock:hover {
+            background-color: #bd8f62;
+            transform: translateY(-1px);
+        }
+
+        /* Ocultar la aplicación principal inicialmente */
+        #app-content {
+            display: none;
+        }
+
         h1 {
             text-align: center;
             margin-top: 0;
@@ -220,7 +259,16 @@
 </head>
 <body>
 
-<div class="container">
+<!-- Vista de Bloqueo Inicial -->
+<div class="container" id="lock-screen">
+    <h1>Acceso Restringido</h1>
+    <p style="font-size: 0.9rem; color: #8e8090; margin-bottom: 20px;">Introduce el código del salón para ingresar al sistema</p>
+    <input type="password" id="site-password" placeholder="••••••••" onkeypress="handleKeyPress(event)">
+    <button id="btn-unlock" onclick="checkSitePassword()">Ingresar</button>
+</div>
+
+<!-- Contenido del Sistema Principal (Oculto al inicio) -->
+<div class="container" id="app-content">
     <h1>Nail Salon - Control de Asistencia</h1>
     
     <div class="clock-container">
@@ -234,6 +282,8 @@
             <option value="Andrea">Andrea</option>
             <option value="Lorena">Lorena</option>
             <option value="Claudia">Claudia</option>
+            <option value="Usuario 1">Usuario 1</option>
+            <option value="Usuario 2">Usuario 2</option>
         </select>
     </div>
 
@@ -279,9 +329,32 @@
     firebase.initializeApp(firebaseConfig);
     const db = firebase.database();
 
-    const CLAVE_ADMIN = "1234"; 
+    // CONTRASEÑAS DEL SISTEMA
+    const CONTRASENA_SITIO = "3108012005"; // Esta es la clave para desbloquear la página al entrar
+    const CLAVE_ADMIN = "3108012005"; 
     const TIME_ZONE = 'America/New_York';
     let globalLogs = []; 
+
+    // Función para validar la contraseña de la página
+    function checkSitePassword() {
+        const input = document.getElementById('site-password').value;
+        if (input === CONTRASENA_SITIO) {
+            document.getElementById('lock-screen').style.display = 'none';
+            document.getElementById('app-content').style.display = 'block';
+            // Iniciar procesos una vez desbloqueado
+            initSystem();
+        } else {
+            alert("Código incorrecto. Acceso denegado.");
+            document.getElementById('site-password').value = '';
+        }
+    }
+
+    // Permitir dar Enter en el teclado para desbloquear
+    function handleKeyPress(event) {
+        if (event.key === 'Enter') {
+            checkSitePassword();
+        }
+    }
 
     // Reloj en vivo
     function updateClock() {
@@ -293,33 +366,31 @@
             minute: '2-digit',
             second: '2-digit'
         });
-        document.getElementById('live-clock').textContent = timeString;
+        const clockEl = document.getElementById('live-clock');
+        if (clockEl) clockEl.textContent = timeString;
     }
     setInterval(updateClock, 1000);
     updateClock();
 
-    // Sincronización en tiempo real con la nube de Firebase
-    db.ref('asistencia').on('value', (snapshot) => {
-        const data = snapshot.val();
-        globalLogs = [];
-        if (data) {
-            Object.keys(data).forEach(key => {
-                globalLogs.push({ id: key, ...data[key] });
-            });
-            // Ordenar por timestamp descendente para ver el más reciente arriba
-            globalLogs.sort((a, b) => b.timestamp - a.timestamp);
-        }
-        renderLogs(globalLogs);
-    });
+    // Iniciar la escucha de datos solo tras desbloquear
+    function initSystem() {
+        db.ref('asistencia').on('value', (snapshot) => {
+            const data = snapshot.val();
+            globalLogs = [];
+            if (data) {
+                Object.keys(data).forEach(key => {
+                    globalLogs.push({ id: key, ...data[key] });
+                });
+                globalLogs.sort((a, b) => b.timestamp - a.timestamp);
+            }
+            renderLogs(globalLogs);
+        });
+    }
 
-    // Registrar Entrada o Salida con verificación de estado corregida
+    // Registrar Entrada o Salida
     function register(type) {
         const employee = document.getElementById('employee-select').value;
-        
-        // CORRECCIÓN: Filtramos los registros de esta persona específica y los ordenamos por fecha/hora real
         const employeeLogs = globalLogs.filter(log => log.employee === employee);
-        
-        // Obtenemos el registro más reciente que tenga en el sistema
         const lastRecord = employeeLogs.length > 0 ? employeeLogs[0] : null;
 
         if (type === 'Entrada') {
@@ -335,11 +406,7 @@
         }
 
         const now = new Date();
-        
-        const dateString = now.toLocaleDateString('es-ES', {
-            timeZone: TIME_ZONE
-        });
-        
+        const dateString = now.toLocaleDateString('es-ES', { timeZone: TIME_ZONE });
         const timeString = now.toLocaleTimeString('en-US', {
             timeZone: TIME_ZONE,
             hour12: true,
@@ -356,7 +423,6 @@
             timestamp: now.getTime() 
         };
 
-        // Guardar de forma segura en Firebase
         db.ref('asistencia').push(newRecord)
             .then(() => {
                 alert("Registro exitoso: " + employee + " marco " + type + " a las " + timeString);
@@ -369,6 +435,7 @@
     // Dibujar los registros en la tabla
     function renderLogs(logs) {
         const tbody = document.getElementById('log-table-body');
+        if (!tbody) return;
         tbody.innerHTML = '';
         
         logs.forEach(log => {
@@ -385,7 +452,7 @@
         });
     }
 
-    // Exportación perfecta para Excel
+    // Exportación para Excel
     function exportToExcel() {
         if (globalLogs.length === 0) {
             alert("No hay registros guardados en la nube para exportar.");
@@ -393,7 +460,6 @@
         }
 
         let excelContent = "Fecha\tEmpleado\tTipo de Registro\tHora (New York)\r\n";
-        
         globalLogs.forEach(log => {
             excelContent += `${log.date}\t${log.employee}\t${log.type}\t${log.time}\r\n`;
         });
@@ -416,10 +482,9 @@
         document.body.removeChild(link);
     }
 
-    // Limpiar base de datos con clave de administrador
+    // Limpiar base de datos
     function clearHistory() {
         const passwordInput = prompt("Introduce la contraseña para borrar el historial de la nube:");
-        
         if (passwordInput === null) return;
 
         if (passwordInput === CLAVE_ADMIN) {
