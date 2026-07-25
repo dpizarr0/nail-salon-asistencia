@@ -308,7 +308,7 @@
     </div>
 
     <div class="admin-section">
-        <button class="btn-excel" onclick="exportToExcel()">Descargar Reporte Semanal (Excel)</button>
+        <button class="btn-excel" onclick="exportToPDF()">Generar Reporte PDF / Imprimir</button>
         <button class="btn-clear" onclick="clearHistory()">Limpiar Historial de la Semana</button>
     </div>
 </div>
@@ -452,34 +452,76 @@
         });
     }
 
-    // Exportación para Excel
-    function exportToExcel() {
+    // Generador de reporte en formato PDF/Impresión limpia
+    function exportToPDF() {
         if (globalLogs.length === 0) {
-            alert("No hay registros guardados en la nube para exportar.");
+            alert("No hay registros guardados en la nube para generar el reporte.");
             return;
         }
 
-        let excelContent = "Fecha\tEmpleado\tTipo de Registro\tHora (New York)\r\n";
+        const dateToday = new Date().toLocaleDateString('es-ES', { timeZone: TIME_ZONE });
+        
+        let printWindow = window.open('', '_blank');
+        
+        let htmlContent = `
+            <!DOCTYPE html>
+            <html lang="es">
+            <head>
+                <meta charset="UTF-8">
+                <title>Reporte de Asistencia - Nail Salon</title>
+                <style>
+                    body { font-family: Arial, sans-serif; padding: 20px; color: #333; }
+                    h2 { text-align: center; color: #3d348b; margin-bottom: 5px; }
+                    p { text-align: center; color: #666; font-size: 0.9rem; margin-top: 0; }
+                    table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+                    th, td { border: 1px solid #ddd; padding: 10px; text-align: left; font-size: 0.9rem; }
+                    th { background-color: #f4acb7; color: #3d348b; }
+                    tr:nth-child(even) { background-color: #f9f9f9; }
+                    .footer { margin-top: 30px; font-size: 0.8rem; text-align: center; color: #888; }
+                </style>
+            </head>
+            <body>
+                <h2>Nail Salon - Control de Asistencia</h2>
+                <p>Reporte Generado el: ${dateToday} (Hora Oficial NY)</p>
+                
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Empleado</th>
+                            <th>Acción</th>
+                            <th>Hora (NY)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+        `;
+
         globalLogs.forEach(log => {
-            excelContent += `${log.date}\t${log.employee}\t${log.type}\t${log.time}\r\n`;
+            htmlContent += `
+                <tr>
+                    <td>${log.date}</td>
+                    <td><b>${log.employee}</b></td>
+                    <td>${log.type}</td>
+                    <td>${log.time}</td>
+                </tr>
+            `;
         });
 
-        const buffer = new ArrayBuffer(excelContent.length * 2);
-        const view = new DataView(buffer);
-        for (let i = 0; i < excelContent.length; i++) {
-            view.setUint16(i * 2, excelContent.charCodeAt(i), true);
-        }
+        htmlContent += `
+                    </tbody>
+                </table>
+                <div class="footer">Este documento es un registro oficial generado desde el sistema de asistencia.</div>
+                <script>
+                    window.onload = function() {
+                        window.print();
+                    };
+                <\/script>
+            </body>
+            </html>
+        `;
 
-        const blob = new Blob([new Uint8Array([0xFF, 0xFE]), buffer], { type: "application/vnd.ms-excel;charset=utf-16le" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        
-        const dateFile = new Date().toLocaleDateString('es-ES', { timeZone: TIME_ZONE }).replace(/\//g, '-');
-        link.setAttribute("href", url);
-        link.setAttribute("download", `Reporte_Asistencia_${dateFile}.xls`);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        printWindow.document.write(htmlContent);
+        printWindow.document.close();
     }
 
     // Limpiar base de datos
