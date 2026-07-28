@@ -308,7 +308,7 @@
     </div>
 
     <div class="admin-section">
-        <button class="btn-excel" onclick="exportToPDF()">Generar Reporte PDF / Imprimir</button>
+        <button class="btn-excel" onclick="exportToPDF()">Generar Reporte PDF con Horas</button>
         <button class="btn-clear" onclick="clearHistory()">Limpiar Historial de la Semana</button>
     </div>
 </div>
@@ -330,18 +330,16 @@
     const db = firebase.database();
 
     // CONTRASEÑAS DEL SISTEMA
-    const CONTRASENA_SITIO = "3108012005"; // Esta es la clave para desbloquear la página al entrar
+    const CONTRASENA_SITIO = "3108012005"; 
     const CLAVE_ADMIN = "3108012005"; 
     const TIME_ZONE = 'America/New_York';
     let globalLogs = []; 
 
-    // Función para validar la contraseña de la página
     function checkSitePassword() {
         const input = document.getElementById('site-password').value;
         if (input === CONTRASENA_SITIO) {
             document.getElementById('lock-screen').style.display = 'none';
             document.getElementById('app-content').style.display = 'block';
-            // Iniciar procesos una vez desbloqueado
             initSystem();
         } else {
             alert("Código incorrecto. Acceso denegado.");
@@ -349,14 +347,12 @@
         }
     }
 
-    // Permitir dar Enter en el teclado para desbloquear
     function handleKeyPress(event) {
         if (event.key === 'Enter') {
             checkSitePassword();
         }
     }
 
-    // Reloj en vivo
     function updateClock() {
         const now = new Date();
         const timeString = now.toLocaleTimeString('en-US', {
@@ -372,7 +368,6 @@
     setInterval(updateClock, 1000);
     updateClock();
 
-    // Iniciar la escucha de datos solo tras desbloquear
     function initSystem() {
         db.ref('asistencia').on('value', (snapshot) => {
             const data = snapshot.val();
@@ -387,7 +382,6 @@
         });
     }
 
-    // Registrar Entrada o Salida
     function register(type) {
         const employee = document.getElementById('employee-select').value;
         const employeeLogs = globalLogs.filter(log => log.employee === employee);
@@ -432,7 +426,6 @@
             });
     }
 
-    // Dibujar los registros en la tabla
     function renderLogs(logs) {
         const tbody = document.getElementById('log-table-body');
         if (!tbody) return;
@@ -452,7 +445,7 @@
         });
     }
 
-    // Generador de reporte en formato PDF/Impresión limpia
+    // Generador de reporte PDF con cálculo de horas por persona
     function exportToPDF() {
         if (globalLogs.length === 0) {
             alert("No hay registros guardados en la nube para generar el reporte.");
@@ -460,57 +453,123 @@
         }
 
         const dateToday = new Date().toLocaleDateString('es-ES', { timeZone: TIME_ZONE });
-        
+
+        // 1. Agrupar registros por empleado
+        const logsByEmployee = {};
+        // Ordenamos cronológicamente (más antiguo a más reciente) para calcular pares Entrada -> Salida correctamente
+        const chronologicalLogs = [...globalLogs].sort((a, b) => a.timestamp - b.timestamp);
+
+        chronologicalLogs.forEach(log => {
+            if (!logsByEmployee[log.employee]) {
+                logsByEmployee[log.employee] = [];
+            }
+            logsByEmployee[log.employee].push(log);
+        });
+
+        let tablesHtml = '';
+
+        // 2. Procesar el tiempo trabajado por cada empleado
+        Object.keys(logsByEmployee).forEach(empName => {
+            const empLogs = logsByEmployee[empName];
+            let empTotalMinutes = 0;
+            let rowsHtml = '';
+
+            let lastEntry = null;
+
+            empLogs.forEach(log => {
+                if (log.type === 'Entrada') {
+                    lastEntry = log;
+                } else if (log.type === 'Salida' && lastEntry) {
+                    // Calcular tiempo transcurrido
+                    const diffMs = log.timestamp - lastEntry.timestamp;
+                    const diffMinutes = Math.floor(diffMs / (1000 * 60));
+                    empTotalMinutes += diffMinutes;
+
+                    const hours = Math.floor(diffMinutes / 60);
+                    const minutes = diffMinutes % 60;
+                    const workedString = `${hours}h ${minutes}m`;
+
+                    rowsHtml += `
+                        <tr>
+                            <td>${lastEntry.date}</td>
+                            <td>${lastEntry.time}</td>
+                            <td>${log.time}</td>
+                            <td><b>${workedString}</b></td>
+                        </tr>
+                    `;
+                    lastEntry = null; // Reiniciar para el siguiente par
+                }
+            });
+
+            // Si quedó una entrada sin salida
+            if (lastEntry) {
+                rowsHtml += `
+                    <tr>
+                        <td>${lastEntry.date}</td>
+                        <td>${lastEntry.time}</td>
+                        <td style="color: #e07a5f; font-style: italic;">Sin Salida (En turno)</td>
+                        <td>--</td>
+                    </tr>
+                `;
+            }
+
+            const totalHours = Math.floor(empTotalMinutes / 60);
+            const totalMinutes = empTotalMinutes % 60;
+            const totalWorkedFormatted = `${totalHours} horas y ${totalMinutes} minutos`;
+
+            tablesHtml += `
+                <div class="employee-block">
+                    <h3 class="employee-name">Colaboradora: ${empName}</h3>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Fecha</th>
+                                <th>Hora Entrada</th>
+                                <th>Hora Salida</th>
+                                <th>Horas en Turno</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${rowsHtml || '<tr><td colspan="4">Sin turnos completados registrados</td></tr>'}
+                        </tbody>
+                    </table>
+                    <div class="total-badge">
+                        Total Horas Trabajadas: <span>${totalWorkedFormatted}</span>
+                    </div>
+                </div>
+            `;
+        });
+
+        // 3. Crear e imprimir la ventana con estilos limpios
         let printWindow = window.open('', '_blank');
-        
         let htmlContent = `
             <!DOCTYPE html>
             <html lang="es">
             <head>
                 <meta charset="UTF-8">
-                <title>Reporte de Asistencia - Nail Salon</title>
+                <title>Reporte de Horas Trabajadas - Nail Salon</title>
                 <style>
-                    body { font-family: Arial, sans-serif; padding: 20px; color: #333; }
-                    h2 { text-align: center; color: #3d348b; margin-bottom: 5px; }
-                    p { text-align: center; color: #666; font-size: 0.9rem; margin-top: 0; }
-                    table { width: 100%; border-collapse: collapse; margin-top: 20px; }
-                    th, td { border: 1px solid #ddd; padding: 10px; text-align: left; font-size: 0.9rem; }
-                    th { background-color: #f4acb7; color: #3d348b; }
-                    tr:nth-child(even) { background-color: #f9f9f9; }
-                    .footer { margin-top: 30px; font-size: 0.8rem; text-align: center; color: #888; }
+                    body { font-family: 'Segoe UI', Arial, sans-serif; padding: 25px; color: #333; }
+                    h2 { text-align: center; color: #3d348b; margin-bottom: 5px; text-transform: uppercase; letter-spacing: 1px; }
+                    .subtitle { text-align: center; color: #666; font-size: 0.9rem; margin-top: 0; margin-bottom: 25px; }
+                    .employee-block { margin-bottom: 30px; background: #fff; padding: 15px; border-radius: 8px; border: 1px solid #f4acb7; page-break-inside: avoid; }
+                    .employee-name { color: #3d348b; margin-top: 0; border-bottom: 2px solid #f4acb7; padding-bottom: 5px; font-size: 1.1rem; }
+                    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.9rem; }
+                    th, td { border: 1px solid #eee; padding: 8px 12px; text-align: left; }
+                    th { background-color: #fceade; color: #3d348b; }
+                    tr:nth-child(even) { background-color: #faf6f0; }
+                    .total-badge { margin-top: 12px; text-align: right; font-size: 1rem; color: #3d348b; font-weight: bold; }
+                    .total-badge span { background-color: #d4a373; color: white; padding: 4px 10px; border-radius: 5px; display: inline-block; }
+                    .footer { margin-top: 40px; font-size: 0.8rem; text-align: center; color: #888; border-top: 1px solid #ddd; padding-top: 10px; }
                 </style>
             </head>
             <body>
-                <h2>Nail Salon - Control de Asistencia</h2>
-                <p>Reporte Generado el: ${dateToday} (Hora Oficial NY)</p>
+                <h2>Nail Salon - Reporte de Horas Trabajadas</h2>
+                <p class="subtitle">Calculado automáticamente el: ${dateToday} (Hora Oficial NY)</p>
                 
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Fecha</th>
-                            <th>Empleado</th>
-                            <th>Acción</th>
-                            <th>Hora (NY)</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-        `;
+                ${tablesHtml}
 
-        globalLogs.forEach(log => {
-            htmlContent += `
-                <tr>
-                    <td>${log.date}</td>
-                    <td><b>${log.employee}</b></td>
-                    <td>${log.type}</td>
-                    <td>${log.time}</td>
-                </tr>
-            `;
-        });
-
-        htmlContent += `
-                    </tbody>
-                </table>
-                <div class="footer">Este documento es un registro oficial generado desde el sistema de asistencia.</div>
+                <div class="footer">Este reporte suma automáticamente el intervalo entre entradas y salidas registradas.</div>
                 <script>
                     window.onload = function() {
                         window.print();
@@ -524,13 +583,12 @@
         printWindow.document.close();
     }
 
-    // Limpiar base de datos
     function clearHistory() {
         const passwordInput = prompt("Introduce la contraseña para borrar el historial de la nube:");
         if (passwordInput === null) return;
 
         if (passwordInput === CLAVE_ADMIN) {
-            if (confirm("Contrasena correcta. ¿Deseas borrar TODO el historial acumulado en la nube? Asegúrate de haber descargado tu reporte primero.")) {
+            if (confirm("Contraseña correcta. ¿Deseas borrar TODO el historial acumulado en la nube? Asegúrate de haber guardado tu reporte en PDF primero.")) {
                 db.ref('asistencia').remove()
                     .then(() => {
                         alert("La base de datos en la nube ha sido limpiada con éxito.");
@@ -540,7 +598,7 @@
                     });
             }
         } else {
-            alert("Contrasena incorrecta. Acceso rechazado.");
+            alert("Contraseña incorrecta. Acceso rechazado.");
         }
     }
 </script>
